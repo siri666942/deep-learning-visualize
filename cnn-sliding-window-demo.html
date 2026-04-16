@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CNN 滑动演示</title>
+  <style>
+    :root{--bg:#0f1220;--panel:#171b2e;--panel2:#1f2644;--text:#eef2ff;--muted:#a9b2d9;--acc:#7aa2ff;--acc2:#9d7aff;--ok:#61d49a;--hot:#ff7b93;--cell:54px;--gap:6px}
+    *{box-sizing:border-box} body{margin:0;font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;background:linear-gradient(180deg,#0d1020,#11152a 40%,#0d1020);color:var(--text)}
+    .wrap{max-width:1280px;margin:0 auto;padding:24px}.sub{color:var(--muted);line-height:1.7;margin:8px 0 18px}.layout{display:grid;grid-template-columns:320px 1fr;gap:18px}.panel{background:rgba(23,27,46,.92);border:1px solid rgba(255,255,255,.06);border-radius:20px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    h1{margin:0 0 4px;font-size:28px} h2{margin:0 0 14px;font-size:18px} label{display:block;font-size:13px;color:var(--muted);margin:0 0 8px}.row{margin-bottom:14px}
+    textarea{width:100%;min-height:104px;resize:vertical;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:var(--panel2);color:var(--text);padding:12px;line-height:1.5;font-size:14px;outline:none}
+    input[type=range]{width:100%}.btns{display:grid;grid-template-columns:repeat(2,1fr);gap:10px} button{border:0;border-radius:12px;padding:11px 12px;font-size:14px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--acc),var(--acc2))} button.secondary{background:#2a3158}.small{font-size:12px;color:var(--muted);line-height:1.7}
+    .viz-grid{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:16px;align-items:start}.arrow{font-size:30px;color:var(--muted);align-self:center;margin-top:44px}.card-title{font-size:14px;color:var(--muted);margin-bottom:10px}
+    .matrix{display:grid;gap:var(--gap);background:rgba(255,255,255,.03);padding:12px;border-radius:16px;width:fit-content}.cell{width:var(--cell);height:var(--cell);border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;background:#232946;border:1px solid rgba(255,255,255,.05)}
+    .dim{opacity:.3}.window{background:#33407a;outline:2px solid var(--acc)}.done{background:#234a3a;outline:2px solid var(--ok)}.current-out{background:#5b2433;outline:2px solid var(--hot)}
+    .formula,.step-card{background:rgba(255,255,255,.03);border-radius:14px;padding:12px}.formula{margin-top:18px;line-height:1.8}.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:16px}.pill{display:inline-block;border-radius:999px;padding:4px 10px;background:rgba(122,162,255,.14);color:#d7e3ff;margin:0 8px 8px 0;font-size:12px}
+    @media (max-width:1080px){.layout{grid-template-columns:1fr}.viz-grid{grid-template-columns:1fr}.arrow{display:none}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>CNN 里的“滑”怎么发生 🧩</h1>
+  <div class="sub">左边是输入矩阵，中间是卷积核，右边是输出特征图。你会看到：<b>同一个核</b>在输入上一步一步滑过去，每一步都做一次<b>逐项相乘再求和</b>。</div>
+  <div class="layout">
+    <div class="panel">
+      <h2>控制区</h2>
+      <div class="row"><label>输入矩阵（每行空格分隔）</label><textarea id="inputMatrix">1 2 0 3 1
+4 1 2 1 0
+0 1 3 1 2
+2 0 1 2 1
+1 3 2 0 2</textarea></div>
+      <div class="row"><label>卷积核</label><textarea id="kernelMatrix">1 0 1
+0 1 0
+1 0 1</textarea></div>
+      <div class="row"><label>步长 stride：<span id="strideLabel">1</span></label><input id="stride" type="range" min="1" max="2" value="1"></div>
+      <div class="row"><label>当前步：<span id="stepLabel">1</span> / <span id="stepTotal">1</span></label><input id="stepSlider" type="range" min="0" max="0" value="0"></div>
+      <div class="btns row"><button id="prevBtn" class="secondary">上一步</button><button id="nextBtn">下一步</button><button id="playBtn">自动播放</button><button id="resetBtn" class="secondary">重新解析</button></div>
+      <div class="small">这里默认是 <b>valid</b>：不补零（padding=0）。另外，深度学习里常说“卷积”，但多数实现其实更接近<b>互相关</b>：核不翻转，直接滑过去。</div>
+    </div>
+    <div class="panel">
+      <h2>可视化</h2>
+      <div class="viz-grid">
+        <div><div class="card-title">输入矩阵 X</div><div id="inputGrid" class="matrix"></div></div>
+        <div class="arrow">×</div>
+        <div><div class="card-title">卷积核 K</div><div id="kernelGrid" class="matrix"></div></div>
+        <div class="arrow">→</div>
+        <div><div class="card-title">输出特征图 H</div><div id="outputGrid" class="matrix"></div></div>
+      </div>
+      <div class="formula" id="formulaBox"></div>
+      <div class="steps" id="stepsBox"></div>
+    </div>
+  </div>
+</div>
+<script>
+const els={inputMatrix:document.getElementById('inputMatrix'),kernelMatrix:document.getElementById('kernelMatrix'),stride:document.getElementById('stride'),strideLabel:document.getElementById('strideLabel'),stepSlider:document.getElementById('stepSlider'),stepLabel:document.getElementById('stepLabel'),stepTotal:document.getElementById('stepTotal'),inputGrid:document.getElementById('inputGrid'),kernelGrid:document.getElementById('kernelGrid'),outputGrid:document.getElementById('outputGrid'),formulaBox:document.getElementById('formulaBox'),stepsBox:document.getElementById('stepsBox'),prevBtn:document.getElementById('prevBtn'),nextBtn:document.getElementById('nextBtn'),playBtn:document.getElementById('playBtn'),resetBtn:document.getElementById('resetBtn')};
+let state={input:[],kernel:[],stride:1,steps:[],output:[],currentStep:0,timer:null};
+function parseMatrix(text){const rows=text.trim().split(/\n+/).map(r=>r.trim()).filter(Boolean);const m=rows.map(r=>r.split(/\s+/).map(Number));if(!m.length)throw new Error('矩阵不能为空');const w=m[0].length;if(!w)throw new Error('矩阵不能为空');for(const row of m){if(row.length!==w)throw new Error('每一行长度必须一致');if(row.some(v=>Number.isNaN(v)))throw new Error('矩阵里只能有数字')}return m}
+function buildSteps(input,kernel,stride){const H=input.length,W=input[0].length,KH=kernel.length,KW=kernel[0].length;if(KH>H||KW>W)throw new Error('卷积核不能比输入还大');const outH=Math.floor((H-KH)/stride)+1,outW=Math.floor((W-KW)/stride)+1;const output=Array.from({length:outH},()=>Array(outW).fill(null));const steps=[];for(let oi=0;oi<outH;oi++){for(let oj=0;oj<outW;oj++){const baseI=oi*stride,baseJ=oj*stride;const terms=[];let sum=0;for(let a=0;a<KH;a++){for(let b=0;b<KW;b++){const x=input[baseI+a][baseJ+b],k=kernel[a][b],prod=x*k;sum+=prod;terms.push({a,b,x,k,prod,xi:baseI+a,xj:baseJ+b})}}output[oi][oj]=sum;steps.push({oi,oj,baseI,baseJ,terms,sum})}}return{steps,output}}
+function makeGrid(container,rows,cols,cls,val){container.innerHTML='';container.style.gridTemplateColumns=`repeat(${cols}, var(--cell))`;for(let i=0;i<rows;i++){for(let j=0;j<cols;j++){const d=document.createElement('div');d.className='cell '+(cls?.(i,j)||'');d.textContent=val(i,j);container.appendChild(d)}}}
+function render(){const {input,kernel,output,steps,currentStep}=state;if(!steps.length)return;const step=steps[currentStep],KH=kernel.length,KW=kernel[0].length,doneCount=currentStep;makeGrid(els.inputGrid,input.length,input[0].length,(i,j)=>i>=step.baseI&&i<step.baseI+KH&&j>=step.baseJ&&j<step.baseJ+KW?'window':'',(i,j)=>input[i][j]);makeGrid(els.kernelGrid,kernel.length,kernel[0].length,()=>'',(i,j)=>kernel[i][j]);makeGrid(els.outputGrid,output.length,output[0].length,(i,j)=>{const idx=i*output[0].length+j;if(i===step.oi&&j===step.oj)return'current-out';if(idx<doneCount)return'done';if(idx>doneCount)return'dim';return''},(i,j)=>{const idx=i*output[0].length+j;return idx<=doneCount?output[i][j]:'·'});els.formulaBox.innerHTML=`<div class="pill">当前位置：H[${step.oi}, ${step.oj}]</div><div class="pill">窗口左上角：X[${step.baseI}, ${step.baseJ}]</div><div class="pill">同一个核在继续滑动</div><div style="margin-top:8px"><b>本步计算：</b></div><div>H[${step.oi}, ${step.oj}] = ${step.terms.map(t=>`${t.x}×${t.k}`).join(' + ')} = <b>${step.sum}</b></div>`;els.stepsBox.innerHTML=step.terms.map((t,idx)=>`<div class="step-card"><div><b>第 ${idx+1} 对</b></div><div>输入 X[${t.xi}, ${t.xj}] = <b>${t.x}</b></div><div>卷积核 K[${t.a}, ${t.b}] = <b>${t.k}</b></div><div>乘积 = <b>${t.prod}</b></div></div>`).join('');els.stepSlider.max=Math.max(0,steps.length-1);els.stepSlider.value=currentStep;els.stepLabel.textContent=currentStep+1;els.stepTotal.textContent=steps.length;els.strideLabel.textContent=state.stride}
+function stopPlay(){if(state.timer)clearInterval(state.timer);state.timer=null;els.playBtn.textContent='自动播放'}
+function reparse(){try{const input=parseMatrix(els.inputMatrix.value),kernel=parseMatrix(els.kernelMatrix.value),stride=Number(els.stride.value);const {steps,output}=buildSteps(input,kernel,stride);state={...state,input,kernel,stride,steps,output,currentStep:0};stopPlay();render()}catch(err){stopPlay();alert(err.message)}}
+function togglePlay(){if(state.timer){stopPlay();return}els.playBtn.textContent='暂停';state.timer=setInterval(()=>{if(state.currentStep>=state.steps.length-1){stopPlay();return}state.currentStep+=1;render()},1000)}
+els.prevBtn.onclick=()=>{stopPlay();state.currentStep=Math.max(0,state.currentStep-1);render()};els.nextBtn.onclick=()=>{stopPlay();state.currentStep=Math.min(state.steps.length-1,state.currentStep+1);render()};els.playBtn.onclick=togglePlay;els.resetBtn.onclick=reparse;els.stepSlider.oninput=e=>{stopPlay();state.currentStep=Number(e.target.value);render()};els.stride.oninput=()=>els.strideLabel.textContent=els.stride.value;els.stride.onchange=reparse;els.inputMatrix.onchange=reparse;els.kernelMatrix.onchange=reparse;reparse();
+</script>
+</body>
+</html>
